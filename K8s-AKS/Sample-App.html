@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Report App on AKS · Architecture Explorer</title>
+<style>
+:root{--bg:#f5f7fc;--panel:#fff;--node:#fff;--text:#14213d;--mut:#5b6785;--line:#c9d1e6;--zone:#eef2fb;--acc:#2563eb;
+ box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1020;--panel:#121a33;--node:#18224a;--text:#e8ecf8;--mut:#98a3c4;--line:#2d3a66;--zone:#0f1730;--acc:#60a5fa}}
+:root[data-theme="dark"]{--bg:#0b1020;--panel:#121a33;--node:#18224a;--text:#e8ecf8;--mut:#98a3c4;--line:#2d3a66;--zone:#0f1730;--acc:#60a5fa}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:20px 16px 40px}
+.wrap{max-width:1080px;margin:0 auto}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 16px}
+.tabs,.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
+svg{display:block;width:100%;min-width:760px;height:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.card h3{margin:0 0 8px;font-size:15px}
+ol{margin:0;padding:0;list-style:none}
+li{display:flex;gap:10px;padding:7px 8px;border-radius:8px;cursor:pointer;color:var(--mut)}
+li:hover{background:var(--zone)}
+li.on{background:var(--zone);color:var(--text);outline:1px solid var(--acc)}
+li b{flex:0 0 22px;height:22px;border-radius:50%;background:var(--line);color:var(--text);font-size:12px;display:grid;place-items:center}
+li.on b{background:var(--acc);color:#fff}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 9px;border-radius:999px;color:#fff;margin-right:6px}
+table{width:100%;border-collapse:collapse;font:13px ui-monospace,Menlo,Consolas,monospace;margin-top:8px}
+td{padding:5px 6px;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{color:var(--mut);white-space:nowrap;width:1%}
+.leg{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--mut);margin-top:10px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+text{font-family:inherit}
+.nt{fill:var(--text);font-size:13px;font-weight:600}.ns{fill:var(--mut);font-size:10.5px}
+.edge{stroke:var(--line);stroke-width:1.5;stroke-dasharray:4 5}
+.edge.hot{stroke-width:3;stroke-dasharray:none}
+.node rect{fill:var(--node);stroke:var(--line);stroke-width:1.5;transition:.25s}
+.node.hot rect{stroke:var(--acc);stroke-width:3}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Report App on AKS: who calls whom</h1>
+<p class="sub">Pick a flow, press play, and watch each call travel. Click any step to jump to it.</p>
+<div class="tabs" id="tabs"></div>
+<div class="stage">
+<svg id="svg" viewBox="0 0 1000 560" role="img" aria-label="AKS architecture diagram with animated request flows">
+<rect x="296" y="112" width="528" height="238" rx="16" fill="var(--zone)" stroke="var(--line)" stroke-dasharray="6 5"/>
+<text x="312" y="134" class="ns" style="font-size:12px">AKS cluster · namespace report-app</text>
+<rect x="852" y="150" width="140" height="160" rx="16" fill="var(--zone)" stroke="var(--line)" stroke-dasharray="6 5"/>
+<text x="864" y="170" class="ns">VNet · snet-db</text>
+<g id="edges"></g><g id="nodes"></g><g id="pk"></g>
+</svg>
+</div>
+<div class="ctl">
+<button id="prev">◀ Prev</button><button id="play" class="on">❚❚ Pause</button><button id="next">Next ▶</button>
+<button id="replay">↺ Replay</button><button id="spd">Speed 1×</button>
+</div>
+<div class="grid">
+<div class="card"><h3 id="stt">Steps</h3><ol id="steps"></ol></div>
+<div class="card"><h3>Packet details</h3><div id="det"></div>
+<div class="leg"><span><i style="background:#f59e0b"></i>DNS</span><span><i style="background:#10b981"></i>HTTPS</span><span><i style="background:#3b82f6"></i>HTTP</span><span><i style="background:#a855f7"></i>JDBC / Oracle</span><span><i style="background:#ec4899"></i>CI/CD</span><span><i style="background:#14b8a6"></i>Logs / backup</span></div></div>
+</div>
+</div>
+<script>
+const N={
+user:{x:70,y:230,w:110,h:56,t:"User browser",s:"Internet"},
+dns:{x:70,y:80,w:110,h:50,t:"Azure DNS",s:"report.example.com"},
+lb:{x:225,y:230,w:100,h:56,t:"Azure LB",s:"Static public IP"},
+ing:{x:385,y:230,w:100,h:56,t:"ingress-nginx",s:"TLS · host/path rules"},
+web:{x:565,y:230,w:120,h:60,t:"Web pods ×2",s:"Apache httpd :8080"},
+app:{x:745,y:230,w:120,h:60,t:"App pods ×2",s:"WildFly + .ear :8080"},
+api:{x:565,y:318,w:120,h:28,t:"AKS API server",s:""},
+db:{x:922,y:240,w:112,h:60,t:"Oracle VM",s:"Listener :1521"},
+gh:{x:140,y:480,w:130,h:56,t:"GitHub Actions",s:"build + deploy"},
+acr:{x:380,y:480,w:120,h:56,t:"ACR",s:"report-app / report-web"},
+law:{x:640,y:480,w:140,h:56,t:"Log Analytics",s:"Container Insights"},
+bkp:{x:880,y:480,w:140,h:56,t:"Azure Blob / Backup",s:"RMAN + VM backup"}};
+const C={dns:"#f59e0b",https:"#10b981",http:"#3b82f6",jdbc:"#a855f7",ci:"#ec4899",log:"#14b8a6"};
+const S=[
+{n:"Open the report page",st:[
+["user","dns","dns","DNS lookup","UDP · 53","The browser resolves report.example.com. An A record points to the Load Balancer’s static public IP.",[["Query","A report.example.com"],["Transport","UDP :53"]]],
+["dns","user","dns","DNS answer","UDP · 53","DNS replies with the public IP of the Azure Load Balancer.",[["Answer","A 20.x.x.x (LB public IP)"],["TTL","300 s"]]],
+["user","lb","https","HTTPS request","TCP · 443","TLS 1.3 handshake, then GET /report. The Azure LB works at layer 4, so it forwards the encrypted stream untouched.",[["Request","GET /report HTTP/1.1"],["Host","report.example.com"],["Dest","LB public IP :443"]]],
+["lb","ing","https","LB → ingress","TCP · 443","The LB health-probes /healthz and sends traffic only to ingress-nginx pods. externalTrafficPolicy Local keeps the client IP.",[["Probe","/healthz"],["Policy","externalTrafficPolicy: Local"],["TLS","terminated here (secret report-tls)"]]],
+["ing","web","http","Ingress → web-svc","HTTP · 80","Ingress matches host and path and forwards plain HTTP to web-svc, which picks an Apache pod.",[["Rule","report.example.com  /"],["Backend","web-svc:80 → pod :8080"],["Added","X-Forwarded-For, X-Forwarded-Proto"],["Affinity","cookie"]]],
+["web","app","http","Apache → WildFly","HTTP · 8080","Apache ProxyPass forwards to app-svc, which picks a WildFly pod. NetworkPolicy lets only the web pods reach the app pods.",[["Directive","ProxyPass / http://app-svc:8080/"],["Service","app-svc (ClusterIP, ClientIP affinity)"],["Timeout","600 s"]]]]},
+{n:"Generate & download a report",st:[
+["user","lb","https","Request report","TCP · 443","User submits the report form over HTTPS.",[["Request","POST /report/generate"],["Dest","LB public IP :443"]]],
+["lb","ing","https","LB → ingress","TCP · 443","Layer-4 forward to a healthy ingress-nginx pod; TLS is terminated there.",[["Probe","/healthz"]]],
+["ing","web","http","Ingress → web-svc","HTTP · 80","Long timeouts (600 s) and buffering off so big reports can stream.",[["proxy-read-timeout","600"],["proxy-buffering","off"]]],
+["web","app","http","Apache → WildFly","HTTP · 8080","Apache proxies to app-svc and on to a WildFly pod running the .ear.",[["Target","app-svc:8080"]]],
+["app","db","jdbc","Query the database","Oracle Net · 1521","The .ear borrows a connection from the ReportDS pool and runs the report SQL on the Oracle VM, reached through the in-cluster name oracle-db.",[["Datasource","java:/jdbc/ReportDS"],["URL","jdbc:oracle:thin:@//oracle-db:1521/ORCLPDB1"],["Path","Service/Endpoints → VM private IP"]]],
+["db","app","jdbc","Result rows","Oracle Net · 1521","Oracle returns the result set. WildFly builds the PDF or Excel file in memory or in the emptyDir temp folder.",[["Payload","result set"],["Temp","emptyDir /opt/jboss/reports"]]],
+["app","web","http","Stream the file","HTTP · 8080","WildFly responds 200 with the report as an attachment.",[["Status","200 OK"],["Header","Content-Disposition: attachment"]]],
+["web","ing","http","Back through Apache","HTTP · 80","Apache passes the response upstream untouched and writes a JSON access log line to stdout.",[["Log","stdout (JSON)"]]],
+["ing","user","https","Download arrives","TCP · 443","Ingress re-encrypts with TLS and the response flows through the LB to the user’s browser.",[["Result","report saved to disk"]]]]},
+{n:"CI/CD deploy",st:[
+["gh","acr","ci","Build & push images","HTTPS · 443","On push to main, the workflow logs in with OIDC and runs az acr build for both images, tagged with the commit SHA.",[["Auth","azure/login (OIDC, no password)"],["Images","report-app:sha, report-web:sha"],["Role","AcrPush"]]],
+["gh","api","ci","Deploy to AKS","HTTPS · 443","After the prod approval gate, the workflow creates the DB secret and applies the manifests with azure/k8s-deploy.",[["Gate","environment: prod (approval)"],["Role","AKS RBAC Writer on namespace"]]],
+["acr","web","ci","Pull web image","HTTPS · 443","The kubelet on the node pulls report-web:sha using the managed identity attached to ACR.",[["Image","report-web:<sha>"],["Auth","kubelet managed identity"]]],
+["acr","app","ci","Pull app image","HTTPS · 443","Same for report-app:sha, which contains the .ear, the Oracle driver and the datasource config.",[["Image","report-app:<sha>"]]],
+["api","app","ci","Rolling update","K8s API","maxUnavailable 0: new pods must pass /health/ready before old ones stop. The workflow then waits on rollout status.",[["Strategy","RollingUpdate (surge 1)"],["Probe","/health/started, /health/ready"],["Rollback","kubectl rollout undo"]]]]},
+{n:"Logs & backup",st:[
+["web","law","log","Apache logs","stdout → agent","Apache writes JSON access and error logs to stdout. The Container Insights agent ships them to Log Analytics.",[["Table","ContainerLogV2"],["Pod","web-*"]]],
+["app","law","log","WildFly logs","stdout → agent","WildFly logs JSON to the console only. No log files are kept in the pod.",[["Table","ContainerLogV2"],["Pod","app-*"]]],
+["ing","law","log","Ingress logs","stdout → agent","Request logs from ingress-nginx land in the same workspace.",[["Namespace","ingress-nginx"]]],
+["api","law","log","Control-plane logs","Diagnostic settings","API server, audit and autoscaler logs are sent through diagnostic settings.",[["Categories","kube-apiserver, kube-audit-admin"]]],
+["db","bkp","log","Database backup","RMAN / Azure Backup","The Oracle VM is the only stateful part: RMAN backups plus VM backup go to Azure storage.",[["Schedule","weekly full, daily incremental"],["Target","Blob / Files"]]]]}];
+const $=id=>document.getElementById(id),NS="http://www.w3.org/2000/svg";
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e};
+const ek=(a,b)=>[a,b].sort().join("-");
+const edges={};
+S.forEach(s=>s.st.forEach(t=>{edges[ek(t[0],t[1])]=el("line",{class:"edge",x1:N[t[0]].x,y1:N[t[0]].y,x2:N[t[1]].x,y2:N[t[1]].y},$("edges"))}));
+const nodeEls={};
+for(const k in N){const n=N[k],g=el("g",{class:"node"},$("nodes"));
+ el("rect",{x:n.x-n.w/2,y:n.y-n.h/2,width:n.w,height:n.h,rx:10},g);
+ const t=el("text",{x:n.x,y:n.s?n.y-3:n.y+4,"text-anchor":"middle",class:"nt"},g);t.textContent=n.t;
+ if(n.s){const s=el("text",{x:n.x,y:n.y+13,"text-anchor":"middle",class:"ns"},g);s.textContent=n.s}
+ nodeEls[k]=g}
+function trim(a,b){const dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L;
+ const d=n=>Math.min(ux?(n.w/2+6)/Math.abs(ux):1e9,uy?(n.h/2+6)/Math.abs(uy):1e9);
+ return [a.x+ux*d(a),a.y+uy*d(a),b.x-ux*d(b),b.y-uy*d(b)]}
+let sc=0,i=0,playing=!matchMedia("(prefers-reduced-motion: reduce)").matches,speed=1,raf,timer,token=0;
+const SP=[1,2,0.5];
+function render(){
+ $("tabs").innerHTML="";S.forEach((s,k)=>{const b=document.createElement("button");b.textContent=s.n;b.className=k==sc?"on":"";b.onclick=()=>{sc=k;go(0)};$("tabs").appendChild(b)});
+ $("stt").textContent=S[sc].n;
+ $("steps").innerHTML="";S[sc].st.forEach((t,k)=>{const l=document.createElement("li");l.innerHTML="<b>"+(k+1)+"</b><span>"+t[3]+"</span>";l.onclick=()=>go(k);t.li=l;$("steps").appendChild(l)});
+}
+function show(){
+ const t=S[sc].st[i];
+ S[sc].st.forEach((x,k)=>x.li.classList.toggle("on",k==i));
+ for(const k in edges)edges[k].setAttribute("class","edge");
+ for(const k in nodeEls)nodeEls[k].setAttribute("class","node");
+ const e=edges[ek(t[0],t[1])];e.setAttribute("class","edge hot");e.style.stroke=C[t[2]];
+ nodeEls[t[0]].setAttribute("class","node hot");nodeEls[t[1]].setAttribute("class","node hot");
+ let h='<p style="margin:0"><span class="tag" style="background:'+C[t[2]]+'">'+t[4]+'</span><b>'+N[t[0]].t+' → '+N[t[1]].t+'</b></p><p style="margin:8px 0 0">'+t[5]+'</p><table>';
+ t[6].forEach(r=>h+="<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>");
+ $("det").innerHTML=h+"</table>";
+}
+function fly(done){
+ const t=S[sc].st[i],p=trim(N[t[0]],N[t[1]]),g=$("pk");g.innerHTML="";
+ const c=el("circle",{r:9,fill:C[t[2]],stroke:"#fff","stroke-width":2},g),
+  lb=el("text",{"text-anchor":"middle",class:"ns",style:"font-weight:700"},g);lb.textContent=t[3];
+ const dur=1700/speed,t0=performance.now(),my=++token;
+ (function f(now){if(my!=token)return;let u=Math.min(1,(now-t0)/dur);u=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;
+  const x=p[0]+(p[2]-p[0])*u,y=p[1]+(p[3]-p[1])*u;c.setAttribute("cx",x);c.setAttribute("cy",y);lb.setAttribute("x",x);lb.setAttribute("y",y-16);
+  if(now-t0<dur)raf=requestAnimationFrame(f);else done()})(t0)
+}
+function go(k){clearTimeout(timer);cancelAnimationFrame(raf);token++;i=k;render();show();
+ fly(()=>{if(playing){timer=setTimeout(()=>{if(i<S[sc].st.length-1)go(i+1);else{playing=false;ui()}},700/speed)}});ui()}
+function ui(){$("play").textContent=playing?"❚❚ Pause":"▶ Play";$("play").className=playing?"on":""}
+$("play").onclick=()=>{playing=!playing;ui();if(playing){if(i>=S[sc].st.length-1)go(0);else go(i)}else{clearTimeout(timer)}};
+$("next").onclick=()=>go(Math.min(i+1,S[sc].st.length-1));
+$("prev").onclick=()=>go(Math.max(i-1,0));
+$("replay").onclick=()=>{playing=true;go(0)};
+$("spd").onclick=()=>{speed=SP[(SP.indexOf(speed)+1)%3];$("spd").textContent="Speed "+speed+"×"};
+go(0);
+</script>
+</body>
+</html>
