@@ -1,0 +1,21 @@
+# Gives the Oracle VM a stable in-cluster DNS name: oracle-db:1521
+apiVersion: v1
+kind: Service
+metadata:
+  name: oracle-db
+  namespace: report-app
+spec:
+  ports:
+    - port: 1521
+      targetPort: 1521
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: oracle-db
+  namespace: report-app
+subsets:
+  - addresses:
+      - ip: 10.10.2.10        # <-- Oracle VM private IP
+    ports:
+      - port: 1521

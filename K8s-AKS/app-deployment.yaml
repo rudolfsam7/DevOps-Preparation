@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+  namespace: report-app
+  labels: { app: app, tier: app }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: app }
+  template:
+    metadata:
+      labels: { app: app, tier: app }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 0
+      terminationGracePeriodSeconds: 90   # let in-flight report generation finish
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: app } }
+      containers:
+        - name: wildfly
+          image: <ACR_NAME>.azurecr.io/report-app:latest   # tag set by pipeline
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: mgmt, containerPort: 9990 }
+          envFrom:
+            - configMapRef: { name: app-config }
+            - secretRef:    { name: app-secret }
+          resources:
+            requests: { cpu: 500m, memory: 1536Mi }
+            limits:   { memory: 2Gi }
+          startupProbe:
+            httpGet: { path: /health/started, port: 9990 }
+            periodSeconds: 5
+            failureThreshold: 36        # up to 3 min for EAR deploy
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 9990 }
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: 9990 }
+            periodSeconds: 20
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec: { command: ["sh", "-c", "sleep 15"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: reports, mountPath: /opt/jboss/reports }   # temp report output
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: reports
+          emptyDir: { sizeLimit: 2Gi }

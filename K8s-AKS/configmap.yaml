@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: report-app
+data:
+  # Points to the "oracle-db" Service below (-> Oracle VM private IP)
+  DB_URL: "jdbc:oracle:thin:@//oracle-db:1521/ORCLPDB1"
+  DB_MAX_POOL: "30"
+  JAVA_OPTS: "-XX:MaxRAMPercentage=70 -XX:+UseG1GC -Djava.net.preferIPv4Stack=true -Duser.timezone=UTC"

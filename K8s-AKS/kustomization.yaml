@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: report-app
+resources:
+  - configmap.yaml
+  - oracle-db-external.yaml
+  - app-deployment.yaml
+  - app-service.yaml
+  - web-deployment.yaml
+  - web-service.yaml
+  - ingress.yaml
+  - hpa-pdb.yaml
+  - networkpolicy.yaml
